@@ -35,6 +35,9 @@
   },
   "entity": {
     "sensor": {
+      "current_payment": {
+        "name": "Bieżąca należność"
+      },
       "document_count": {
         "name": "Dokumenty z ostatnich 180 dni"
       },

@@ -29,6 +29,13 @@ class TauronSensorDescription(SensorEntityDescription):
 
 SENSORS = (
     TauronSensorDescription(
+        key="current_payment",
+        translation_key="current_payment",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement="PLN",
+        value_fn=lambda c: c.payment.amount if c.payment else None,
+    ),
+    TauronSensorDescription(
         key="check_status",
         translation_key="check_status",
         device_class=SensorDeviceClass.ENUM,
@@ -111,6 +118,8 @@ class TauronSensor(CoordinatorEntity[TauronCoordinator], SensorEntity):
 
     @property
     def available(self) -> bool:
+        if self.entity_description.key == "current_payment":
+            return self.coordinator.payment is not None
         if self.entity_description.key in {"check_status", "last_success"}:
             return True
         return self.coordinator.data is not None and super().available
@@ -118,7 +127,7 @@ class TauronSensor(CoordinatorEntity[TauronCoordinator], SensorEntity):
     @property
     def native_value(self) -> SensorValue:
         if (
-            self.entity_description.key not in {"check_status", "last_success"}
+            self.entity_description.key not in {"check_status", "last_success", "current_payment"}
             and self.coordinator.data is None
         ):
             return None
@@ -126,8 +135,14 @@ class TauronSensor(CoordinatorEntity[TauronCoordinator], SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict | None:
+        if self.entity_description.key == "current_payment":
+            payment = self.coordinator.payment
+            return {"due_date": payment.due.isoformat() if payment and payment.due else None}
         if self.entity_description.key == "check_status":
-            return {"last_error": self.coordinator.last_error}
+            return {
+                "last_error": self.coordinator.last_error,
+                "document_error": self.coordinator.document_error,
+            }
         if self.entity_description.key != "document_count":
             return None
         data = self.coordinator.data

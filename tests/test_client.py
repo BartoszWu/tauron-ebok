@@ -255,6 +255,22 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PortalChanged):
             await self.fetch(FakeTransport(archive(), page([document()], 6)))
 
+    async def test_last_page_can_end_at_last_document(self):
+        result = await self.fetch(FakeTransport(
+            archive(), page([document(i) for i in range(5)], 6),
+            page([document(5)], 6, first=6, RangeTo=6),
+        ))
+        self.assertEqual(len(result.documents), 6)
+
+    async def test_short_range_cannot_hide_missing_rows(self):
+        for response in (
+            page([document()], 6, RangeTo=1),
+            page([document()], 1, RangeTo=2),
+            page([document()], 1, RangeTo=True),
+        ):
+            with self.assertRaises(models.DocumentsPageChanged):
+                await self.fetch(FakeTransport(archive(), response))
+
     async def test_range_mismatch_rejected(self):
         with self.assertRaises(PortalChanged):
             await self.fetch(FakeTransport(archive(), page([document()], first=6)))

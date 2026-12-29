@@ -44,6 +44,23 @@ class DocumentsPageChanged(PortalChanged):
 
     ui_error = "portal_documents"
 
+    @property
+    def reason(self) -> str:
+        # Never pass through arbitrary exceptions or portal data to HA.
+        return {
+            "Invalid document JSON": "json",
+            "Unsuccessful document response": "response_status",
+            "Invalid document page": "page",
+            "Unexpected document range": "range",
+            "Document list changed during scan": "total_changed",
+            "Incomplete document page": "row_count",
+            "Unexpected document owner": "owner",
+            "Invalid document fields": "fields",
+            "Duplicate across document pages": "duplicate",
+            "Conflicting duplicate document": "conflict",
+            "Document pagination limit exceeded": "limit",
+        }.get(str(self), "unknown")
+
 
 class ConnectionError(TauronError):
     """Transport failed without exposing request details."""

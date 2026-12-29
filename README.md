@@ -79,13 +79,35 @@ wartości z historią eBOK. Sensory archiwum nie deklarują narastającego liczn
 ani nie importują statystyk do panelu Energia. Wykres/dashboard jest osobnym
 etapem; dane miesięczne są gotowe do jego zasilenia.
 
-## Faktury — oddzielna funkcja eksperymentalna
+## Bieżąca należność od 0.5.0
+
+Przycisk **Sprawdź dokumenty** odczytuje także kwotę do zapłaty z widoku
+głównego Mój TAURON. Sensor **Bieżąca należność** podaje PLN i atrybut
+`due_date` w formacie ISO. Dane pochodzą z jednego pola płatności i jego
+terminu w tej samej kolumnie. Portal może nadal pokazywać w archiwum
+poprzedni opłacony dokument. Odczyty mają osobne stany dostępności.
+
+Integracja wymaga jednej aktywnej umowy zgodnej z wyborem w opcjach
+historii. Niejednoznaczne kwoty, brak potwierdzenia umowy i nieczytelny
+termin dodatniej należności oznaczają brak danych. Zero wymaga jawnego
+potwierdzenia kwoty przez portal. Odczyt nie wykonuje przelewu, nie pobiera
+PDF i nie ustala daty wystawienia na podstawie terminu.
+
+## Archiwum dokumentów
 
 Dotychczasowe sensory dokumentów i przycisk **Sprawdź dokumenty** pozostają
 oddzielne. Nie są uruchamiane przy konfiguracji, imporcie historii ani według
 harmonogramu. Ich API pozostaje do osobnej walidacji; nie używaj tego przycisku
 jako importu zużycia. Kwota brutto dokumentu nie oznacza należności do zapłaty.
 Ta wersja nie pobiera PDF, nie archiwizuje faktur i nie wysyła powiadomień.
+
+Od 0.4.1 ostatnia strona może kończyć się na ostatnim dokumencie albo
+na żądanej granicy strony. Liczba wierszy musi zgadzać się z całkowitą
+liczbą dokumentów, także dla pustego wyniku. Po błędzie `portal_documents`
+atrybut `document_error` sensora kontroli dokumentów wskazuje etap odrzucenia
+odpowiedzi. Kody `json`, `response_status`, `page`, `range`, `row_count`,
+`total_changed`, `owner`, `fields`, `duplicate`, `conflict`, `limit` i `unknown`
+nie zawierają danych konta. Kolejne sprawdzenie zeruje ten atrybut.
 
 ## Bezpieczeństwo
 

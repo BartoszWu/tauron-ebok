@@ -120,6 +120,7 @@ class LoginFirstTests(unittest.IsolatedAsyncioTestCase):
             await button.async_press()
         self.assertEqual(coordinator.check_status, "failed")
         self.assertEqual(coordinator.last_error, "portal_documents")
+        self.assertEqual(coordinator.document_error, "unknown")
         self.assertEqual(dict(self.entry.data), CREDS)
         self.assertIsNone(coordinator.data)
         self.client.fetch.assert_awaited_once()
@@ -130,16 +131,43 @@ class LoginFirstTests(unittest.IsolatedAsyncioTestCase):
         button = TauronCheckDocumentsButton(coordinator, self.entry)
         today = date(2026, 10, 18)
         snapshot = Snapshot((), 1, today, today)
-        self.client.fetch.side_effect = [DocumentsPageChanged("Synthetic"), snapshot]
+        self.client.fetch.side_effect = [DocumentsPageChanged("Unexpected document range"), snapshot]
         with self.assertRaises(HomeAssistantError):
             await button.async_press()
+        self.assertEqual(coordinator.document_error, "range")
         await button.async_press()
+        self.assertIsNone(coordinator.document_error)
         self.assertEqual(coordinator.data, snapshot)
         self.assertEqual(coordinator.check_status, "success")
         self.assertIsNone(coordinator.last_error)
         self.assertIsNotNone(coordinator.last_success)
         self.assertEqual(self.client.fetch.await_count, 2)
         self.assertEqual(dict(self.entry.data), CREDS)
+
+    async def test_current_amount_is_independent_of_archive_and_clears_on_failure(self):
+        from decimal import Decimal
+        from custom_components.tauron_ebok.current import Payment
+
+        coordinator = self.coordinator()
+        coordinator.history = SimpleNamespace(target=object())
+        due = date(2027, 1, 18)
+        self.client.fetch_payment = AsyncMock(side_effect=[
+            Payment(Decimal("123.45"), due), DocumentsPageChanged("Missing payment")
+        ])
+        self.client.fetch.side_effect = [
+            DocumentsPageChanged("Archive unavailable"), Snapshot((), 1, due, due)
+        ]
+        sensor = TauronSensor(
+            coordinator, self.entry, next(s for s in SENSORS if s.key == "current_payment")
+        )
+        await coordinator.async_refresh()
+        self.assertTrue(sensor.available)
+        self.assertEqual(sensor.native_value, Decimal("123.45"))
+        self.assertEqual(sensor.extra_state_attributes["due_date"], "2027-01-18")
+        await coordinator.async_refresh()
+        self.assertEqual(coordinator.check_status, "success")
+        self.assertFalse(sensor.available)
+        self.assertIsNone(sensor.native_value)
 
     async def test_sensors_handle_no_scan_without_showing_zero_documents(self):
         coordinator = self.coordinator()

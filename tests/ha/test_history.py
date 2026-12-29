@@ -57,6 +57,7 @@ class HistoryHATests(unittest.IsolatedAsyncioTestCase):
             "custom_components.tauron_ebok.history_coordinator.dt_util.now", return_value=NOW
         )
         self.clock.start()
+        self.enterContext(patch.object(dt_util, "utcnow", return_value=dt_util.as_utc(NOW)))
 
     async def asyncTearDown(self):
         self.clock.stop()
