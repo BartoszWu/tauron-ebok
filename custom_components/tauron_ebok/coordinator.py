@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .client import TauronClient
 from .const import DOMAIN
-from .models import AuthenticationError, ConnectionError, PortalChanged, Snapshot
+from .models import AuthenticationError, ConnectionError, DocumentsPageChanged, PortalChanged, Snapshot
 from .transport import AiohttpTransport
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,10 +33,12 @@ class TauronCoordinator(DataUpdateCoordinator[Snapshot]):
         self.last_success: datetime | None = None
         self.check_status = "not_checked"
         self.last_error: str | None = None
+        self.document_error: str | None = None
 
     async def _async_update_data(self) -> Snapshot:
         self.check_status = "checking"
         self.last_error = None
+        self.document_error = None
         self.async_update_listeners()
         try:
             snapshot = await self.client.fetch(dt_util.now().date())
@@ -51,6 +53,8 @@ class TauronCoordinator(DataUpdateCoordinator[Snapshot]):
         except PortalChanged as err:
             self.check_status = "failed"
             self.last_error = err.ui_error
+            if isinstance(err, DocumentsPageChanged):
+                self.document_error = err.reason
             raise UpdateFailed("TAURON response not recognized; no complete scan") from None
         self.last_success = dt_util.utcnow()
         self.check_status = "success"

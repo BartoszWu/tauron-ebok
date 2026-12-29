@@ -120,6 +120,7 @@ class LoginFirstTests(unittest.IsolatedAsyncioTestCase):
             await button.async_press()
         self.assertEqual(coordinator.check_status, "failed")
         self.assertEqual(coordinator.last_error, "portal_documents")
+        self.assertEqual(coordinator.document_error, "unknown")
         self.assertEqual(dict(self.entry.data), CREDS)
         self.assertIsNone(coordinator.data)
         self.client.fetch.assert_awaited_once()
@@ -130,10 +131,12 @@ class LoginFirstTests(unittest.IsolatedAsyncioTestCase):
         button = TauronCheckDocumentsButton(coordinator, self.entry)
         today = date(2026, 10, 18)
         snapshot = Snapshot((), 1, today, today)
-        self.client.fetch.side_effect = [DocumentsPageChanged("Synthetic"), snapshot]
+        self.client.fetch.side_effect = [DocumentsPageChanged("Unexpected document range"), snapshot]
         with self.assertRaises(HomeAssistantError):
             await button.async_press()
+        self.assertEqual(coordinator.document_error, "range")
         await button.async_press()
+        self.assertIsNone(coordinator.document_error)
         self.assertEqual(coordinator.data, snapshot)
         self.assertEqual(coordinator.check_status, "success")
         self.assertIsNone(coordinator.last_error)

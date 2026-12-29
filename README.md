@@ -87,6 +87,14 @@ harmonogramu. Ich API pozostaje do osobnej walidacji; nie używaj tego przycisku
 jako importu zużycia. Kwota brutto dokumentu nie oznacza należności do zapłaty.
 Ta wersja nie pobiera PDF, nie archiwizuje faktur i nie wysyła powiadomień.
 
+Od 0.4.1 ostatnia strona może kończyć się na ostatnim dokumencie albo
+na żądanej granicy strony. Liczba wierszy musi zgadzać się z całkowitą
+liczbą dokumentów, także dla pustego wyniku. Po błędzie `portal_documents`
+atrybut `document_error` sensora kontroli dokumentów wskazuje etap odrzucenia
+odpowiedzi. Kody `json`, `response_status`, `page`, `range`, `row_count`,
+`total_changed`, `owner`, `fields`, `duplicate`, `conflict`, `limit` i `unknown`
+nie zawierają danych konta. Kolejne sprawdzenie zeruje ten atrybut.
+
 ## Bezpieczeństwo
 
 - Dane logowania przechowuje standardowy config entry HA. Hasło nie jest

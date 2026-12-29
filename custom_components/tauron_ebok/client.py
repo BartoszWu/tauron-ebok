@@ -190,6 +190,8 @@ class TauronClient:
         for account in accounts:
             try:
                 account_documents = await self._list(account, start, today)
+            except DocumentsPageChanged:
+                raise
             except PortalChanged:
                 raise DocumentsPageChanged("Document response not recognized") from None
             for document in account_documents:
@@ -220,32 +222,42 @@ class TauronClient:
             try:
                 payload = json.loads(response.body)
             except ValueError:
-                raise PortalChanged("Invalid document JSON") from None
+                raise DocumentsPageChanged("Invalid document JSON") from None
             if (
                 not isinstance(payload, dict)
                 or payload.get("Status") != "OK"
                 or payload.get("StatusEnum") != 0
             ):
-                raise PortalChanged("Unsuccessful document response")
+                raise DocumentsPageChanged("Unsuccessful document response")
             rows = payload.get("Documents")
             total = payload.get("TotalNumber")
             if not isinstance(rows, list) or type(total) is not int or total < 0:
-                raise PortalChanged("Invalid document page")
-            if payload.get("RangeFrom") != first or payload.get("RangeTo") != first + PAGE_SIZE - 1:
-                raise PortalChanged("Unexpected document range")
+                raise DocumentsPageChanged("Invalid document page")
+            # Accept either the requested upper bound or a range capped at
+            # the last row. The total and exact row count remain mandatory.
+            lower, upper = payload.get("RangeFrom"), payload.get("RangeTo")
+            requested_end = first + PAGE_SIZE - 1
+            if (
+                type(lower) is not int or lower != first or type(upper) is not int
+                or upper not in (requested_end, min(requested_end, total))
+            ):
+                raise DocumentsPageChanged("Unexpected document range")
             if expected_total is not None and total != expected_total:
-                raise PortalChanged("Document list changed during scan")
+                raise DocumentsPageChanged("Document list changed during scan")
             expected_total = total
             expected_rows = min(PAGE_SIZE, max(0, total - first + 1))
             if len(rows) != expected_rows:
-                raise PortalChanged("Incomplete document page")
+                raise DocumentsPageChanged("Incomplete document page")
             for row in rows:
                 if not isinstance(row, dict) or str(row.get("CustomerNumber")) != account.customer:
-                    raise PortalChanged("Unexpected document owner")
-                document = Invoice.parse(account, row)
+                    raise DocumentsPageChanged("Unexpected document owner")
+                try:
+                    document = Invoice.parse(account, row)
+                except PortalChanged:
+                    raise DocumentsPageChanged("Invalid document fields") from None
                 if document.key in documents:
-                    raise PortalChanged("Duplicate across document pages")
+                    raise DocumentsPageChanged("Duplicate across document pages")
                 documents[document.key] = document
             if first + len(rows) > total:
                 return list(documents.values())
-        raise PortalChanged("Document pagination limit exceeded")
+        raise DocumentsPageChanged("Document pagination limit exceeded")

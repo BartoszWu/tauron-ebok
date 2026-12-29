@@ -127,7 +127,10 @@ class TauronSensor(CoordinatorEntity[TauronCoordinator], SensorEntity):
     @property
     def extra_state_attributes(self) -> dict | None:
         if self.entity_description.key == "check_status":
-            return {"last_error": self.coordinator.last_error}
+            return {
+                "last_error": self.coordinator.last_error,
+                "document_error": self.coordinator.document_error,
+            }
         if self.entity_description.key != "document_count":
             return None
         data = self.coordinator.data
