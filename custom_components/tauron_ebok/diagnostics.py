@@ -65,6 +65,52 @@ async def async_get_config_entry_diagnostics(hass, entry):
             params={"sid": target.system, "pp": target.billing},
         )
         client._authenticated(page)
-        return {"layout": shape(page.body), "home": shape(home.body)}
+        return {"layout": structure(page.body), "home": structure(home.body),
+                "scripts": await scripts(client, page.body),
+                "inline": re.findall(r"/api/sitecore/[a-zA-Z]+/[a-zA-Z]+", page.body)[:30]}
 
     return await client._history_request(read)
+
+
+def structure(body):
+    tags = re.findall(r'<(?:div|a|input|label|h3|span|td|tr|table)\b[^>]+>', body, re.I)
+    result = []
+    for tag in tags:
+        if not re.search(r'data-|amount|charge|invoice|payment|faktur', tag, re.I):
+            continue
+        keys = re.findall(r'\bdata-[a-zA-Z-]+(?==)', tag)
+        classes = re.findall(r'class="([a-zA-Z -]+)"', tag)
+        if keys or classes:
+            result.append([keys, classes])
+    return result[:100]
+
+
+async def scripts(client, body):
+    from urllib.parse import urljoin, urlsplit
+    result = {}
+    paths = re.findall(r'<script[^>]+src="([^"]+)"', body, re.I)
+    for path in paths[:35]:
+        url = urlsplit(urljoin(PORTAL, path))
+        if url.netloc != "moj.tauron.pl" or url.scheme != "https":
+            continue
+        if not re.fullmatch(r"/[a-zA-Z0-9_./-]+", url.path) or ".." in url.path:
+            continue
+        if not (url.path.endswith(".js") or "bundle" in url.path.lower()):
+            continue
+        key = re.sub(r"[0-9]+", "", url.path)
+        result[key] = []
+        if re.search("jquery|modernizr|bootstrap|moment|polyfill|validation|chart|vendor", key, re.I):
+            continue
+        try:
+            r = await client._transport.request("GET", PORTAL + url.path)
+        except Exception:
+            continue
+        routes = set(re.findall(r"/api/sitecore/[a-zA-Z]+/[a-zA-Z]+", r.body, re.I))
+        result[key] = sorted(x for x in routes if re.search("invoice|payment|charge|document|bill", x, re.I))
+        for route in result[key]:
+            if not re.search("get|list|detail", route, re.I):
+                continue
+            start = r.body.find(route)
+            fragment = r.body[max(start-500,0):start+800]
+            result[route] = sorted(set(re.findall(r"\b([a-zA-Z_]{2,40})\s*:", fragment)))[:35]
+    return result
