@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .client import TauronClient
 from .const import DOMAIN
+from .current import Payment
 from .models import AuthenticationError, ConnectionError, DocumentsPageChanged, PortalChanged, Snapshot
 from .transport import AiohttpTransport
 
@@ -29,6 +30,8 @@ class TauronCoordinator(DataUpdateCoordinator[Snapshot]):
     ) -> None:
         super().__init__(hass, _LOGGER, name=DOMAIN, config_entry=entry, update_interval=None)
         self.client = client
+        self.payment: Payment | None = None
+        self.history = None
         self.transport = transport
         self.last_success: datetime | None = None
         self.check_status = "not_checked"
@@ -36,11 +39,17 @@ class TauronCoordinator(DataUpdateCoordinator[Snapshot]):
         self.document_error: str | None = None
 
     async def _async_update_data(self) -> Snapshot:
+        self.payment = None
         self.check_status = "checking"
         self.last_error = None
         self.document_error = None
         self.async_update_listeners()
         try:
+            if self.history and self.history.target:
+                try:
+                    self.payment = await self.client.fetch_payment(self.history.target)
+                except (PortalChanged, ConnectionError):
+                    _LOGGER.warning("Current payment unavailable; checking archive separately")
             snapshot = await self.client.fetch(dt_util.now().date())
         except AuthenticationError:
             self.check_status = "failed"

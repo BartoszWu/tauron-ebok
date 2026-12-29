@@ -35,6 +35,9 @@
   },
   "entity": {
     "sensor": {
+      "current_payment": {
+        "name": "Current payment"
+      },
       "document_count": {
         "name": "Documents in the last 180 days"
       },

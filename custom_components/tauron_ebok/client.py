@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from typing import Protocol
 from urllib.parse import urlsplit
 
+from .current import Payment, current_payment
 from .history import (
     BY_POINT,
     FIRST_YEAR,
@@ -132,6 +133,14 @@ class TauronClient:
 
     async def history_accounts(self) -> tuple[HistoryAccount, ...]:
         return await self._history_request(self._history_accounts)
+
+    async def fetch_payment(self, target: HistoryTarget) -> Payment:
+        async def read():
+            response = await self._transport.request("GET", PORTAL)
+            self._authenticated(response)
+            return current_payment(response.body, target)
+
+        return await self._history_request(read)
 
     async def fetch_history(
         self, target: HistoryTarget, start: date, end: date
