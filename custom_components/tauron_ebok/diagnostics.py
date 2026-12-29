@@ -1,9 +1,15 @@
-"""Structural diagnostics for current invoices. No raw HTML, URL or account values."""
+"""Read-only structure diagnostics for the selected invoice table."""
 import re
+from html import unescape
 from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlsplit
 
-from .history import HistoryAccount
-from .portal import PORTAL
+from .current import current_payments
+from .models import PortalChanged
+from .history import HistoryAccount, history_html
+from .portal import PORTAL, has_session_marker
+
+LIST = "/api/sitecore/EbokInvoiceList/LoadMoreInvoicesProducts"
 
 
 class Layout(HTMLParser):
@@ -23,6 +29,8 @@ class Layout(HTMLParser):
 
     def handle_endtag(self, tag):
         self.skip = False
+        if tag in ('div', 'tr', 'td'):
+            self.tags.append('/'+tag)
 
     def handle_data(self, data):
         if self.skip or not data.strip():
@@ -43,9 +51,20 @@ def shape(html):
     rows = parser.tags
     indices = set()
     for i, row in enumerate(rows):
-        if row.startswith("@") or re.search("invoice|payment|document|faktur|balance|billing|amount", row, re.I):
-            indices.update(range(max(i-4, 0), min(i+5, len(rows))))
-    return [rows[i] for i in sorted(indices)[:480]]
+        if "charge-id" in row or "invoice" in row or "@" in row and ("decimal" in row or "date" in row):
+            indices.update(range(max(i-18, 0), min(i+22, len(rows))))
+    return [rows[i] for i in sorted(indices)[:320]]
+
+
+def bindings(html):
+    out = []
+    for m in re.finditer(LIST, html):
+        fragment = html[max(0, m.start()-950):m.end()+1100]
+        names = re.findall(r"\b([a-zA-Z_]{2,40})\s*[:=]", fragment)
+        methods = re.findall(r"\b(?:GET|POST|ajax|getJSON|fetch|load|post|get)\b", fragment)
+        fields = re.findall(r"\.([a-zA-Z_]{2,40})\b", fragment)
+        out.append([names, methods, fields])
+    return out[:2]
 
 
 async def async_get_config_entry_diagnostics(hass, entry):
@@ -58,59 +77,32 @@ async def async_get_config_entry_diagnostics(hass, entry):
     async def read():
         home = await client._transport.request("GET", PORTAL)
         client._authenticated(home)
-        if HistoryAccount(target.system, target.billing) not in await client._history_accounts():
+        accounts = history_html(home.body).accounts.values()
+        if not has_session_marker(home.body) or HistoryAccount(target.system, target.billing) not in accounts:
             return {"active": False}
         page = await client._transport.request(
             "GET", PORTAL + "/Home/Pages/faktury",
             params={"sid": target.system, "pp": target.billing},
         )
         client._authenticated(page)
-        return {"layout": structure(page.body), "home": structure(home.body),
-                "scripts": await scripts(client, page.body),
-                "inline": re.findall(r"/api/sitecore/[a-zA-Z]+/[a-zA-Z]+", page.body)[:30]}
+        data = {"home": shape(home.body), "accounts": len(accounts), "bindings": bindings(page.body)}
+        try:
+            data["payments"] = [(str(p.amount), p.due.isoformat()) for p in current_payments(home.body, target)]
+        except PortalChanged as error:
+            data["stage"] = str(error)
+        for value in re.findall(r'data-charge-value="([^"]+)"', home.body):
+            if re.fullmatch(r"\d{1,5}[.,]\d{2}", value) and len(accounts) == 1:
+                data["amount"] = value
+        hrefs = re.findall(LIST + r"""[^'"\s<>]*""", unescape(page.body))
+        for href in hrefs[:2]:
+            query = parse_qs(urlsplit(href).query)
+            data["query"] = [k for k in query if re.fullmatch('[a-zA-Z]+', k)]
+            if target.billing in [v[0] for v in query.values()] and "POST" not in str(data["bindings"]):
+                response = await client._transport.request("GET", PORTAL + href)
+                data["layout"] = shape(response.body)
+                data["status"] = response.status
+                break
+        data.setdefault("layout", [])
+        return data
 
     return await client._history_request(read)
-
-
-def structure(body):
-    tags = re.findall(r'<(?:div|a|input|label|h3|span|td|tr|table)\b[^>]+>', body, re.I)
-    result = []
-    for tag in tags:
-        if not re.search(r'data-|amount|charge|invoice|payment|faktur', tag, re.I):
-            continue
-        keys = re.findall(r'\bdata-[a-zA-Z-]+(?==)', tag)
-        classes = re.findall(r'class="([a-zA-Z -]+)"', tag)
-        if keys or classes:
-            result.append([keys, classes])
-    return result[:100]
-
-
-async def scripts(client, body):
-    from urllib.parse import urljoin, urlsplit
-    result = {}
-    paths = re.findall(r'<script[^>]+src="([^"]+)"', body, re.I)
-    for path in paths[:35]:
-        url = urlsplit(urljoin(PORTAL, path))
-        if url.netloc != "moj.tauron.pl" or url.scheme != "https":
-            continue
-        if not re.fullmatch(r"/[a-zA-Z0-9_./-]+", url.path) or ".." in url.path:
-            continue
-        if not (url.path.endswith(".js") or "bundle" in url.path.lower()):
-            continue
-        key = re.sub(r"[0-9]+", "", url.path)
-        result[key] = []
-        if re.search("jquery|modernizr|bootstrap|moment|polyfill|validation|chart|vendor", key, re.I):
-            continue
-        try:
-            r = await client._transport.request("GET", PORTAL + url.path)
-        except Exception:
-            continue
-        routes = set(re.findall(r"/api/sitecore/[a-zA-Z]+/[a-zA-Z]+", r.body, re.I))
-        result[key] = sorted(x for x in routes if re.search("invoice|payment|charge|document|bill", x, re.I))
-        for route in result[key]:
-            if not re.search("get|list|detail", route, re.I):
-                continue
-            start = r.body.find(route)
-            fragment = r.body[max(start-500,0):start+800]
-            result[route] = sorted(set(re.findall(r"\b([a-zA-Z_]{2,40})\s*:", fragment)))[:35]
-    return result
